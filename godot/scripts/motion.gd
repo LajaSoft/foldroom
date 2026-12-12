@@ -13,7 +13,7 @@ static func initial_player() -> Dictionary:
 
 static func create_ball(angle: float) -> Dictionary:
 	var heading := Vector3(cos(angle), 0, sin(angle))
-	return {"room": 0, "p": Vector3(0, -2.49, 0), "radius": 0.5, "up": Vector3.UP, "velocity": heading * 0.8, "omega": Vector3.UP.cross(heading) * 2.4, "motorAxis": Vector3.UP.cross(heading), "spin": Quaternion.IDENTITY}
+	return {"room": 0, "finish": fposmod(angle / TAU, 1.0), "p": Vector3(0, -2.49, 0), "radius": 0.5, "up": Vector3.UP, "velocity": heading * 0.8, "omega": Vector3.UP.cross(heading) * 2.4, "motorAxis": Vector3.UP.cross(heading), "spin": Quaternion.IDENTITY}
 
 static func set_mode(player: Dictionary, mode: String, radius: float = 0.5) -> void:
 	if mode == player.get("mode", "walk"):

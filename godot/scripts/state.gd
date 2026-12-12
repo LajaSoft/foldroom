@@ -190,6 +190,10 @@ func import_json(text: String) -> Dictionary:
 		var ball := actor(source, maze.rooms.size(), true)
 		if ball.is_empty():
 			return {}
+		var finish = source.get("finish", fmod((balls.size() + 1) * 0.618034, 1.0))
+		if not (finish is float or finish is int) or not is_finite(finish) or finish < 0 or finish > 1:
+			return reject("Invalid ball finish")
+		ball.finish = finish
 		balls.append(ball)
 	for value in balls + [player]:
 		maze.constrain_actor(value)

@@ -232,6 +232,8 @@ func test_state(source: String) -> void:
 	check(not second.is_empty(), "Native JSON reimports: " + state.error)
 	check(second.maze.passage_count() == result.maze.passage_count(), "JSON preserves passage count")
 	near_vec(second.player.p, result.player.p, "JSON preserves player")
+	for i in result.balls.size():
+		check(is_equal_approx(second.balls[i].finish, result.balls[i].finish), "JSON preserves ball wear")
 	var data: Dictionary = JSON.parse_string(source)
 	data.passages.append(data.passages[0].duplicate(true))
 	check(state.import_json(JSON.stringify(data)).is_empty(), "Reject occupied endpoints")
@@ -431,6 +433,7 @@ func test_portal_images(cases: Array) -> void:
 		var snapshot: Dictionary = State.encode(actor)
 		var images := Renderer.portal_images(maze, [actor])
 		check(images.size() == 2, "Crossing sphere has two render records %d" % i)
+		check(images[1].finish == actor.finish, "Portal image preserves wear %d" % i)
 		check(State.encode(actor) == snapshot and maze.rooms.size() == 2, "Portal image never mutates physical state %d" % i)
 		var moved := maze.transport(0, int(c.face), actor.p, [actor.up])
 		near_vec(images[1].p, moved.p, "Sphere portal image position %d" % i, 0.00001)

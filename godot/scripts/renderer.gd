@@ -67,7 +67,7 @@ func _ready() -> void:
 	topology_texture = ImageTexture.create_from_image(topology_image)
 	zoom_texture = ImageTexture.create_from_image(Image.create(1024, 1, false, Image.FORMAT_RF))
 	shape_texture = ImageTexture.create_from_image(Image.create(1024, 1, false, Image.FORMAT_RGBAF))
-	ball_image = Image.create(3, MAX_RENDER_BALLS, false, Image.FORMAT_RGBAF)
+	ball_image = Image.create(4, MAX_RENDER_BALLS, false, Image.FORMAT_RGBAF)
 	ball_texture = ImageTexture.create_from_image(ball_image)
 	marks_image = Image.create(2048, 1024, false, Image.FORMAT_RGBA8)
 	marks_image.fill(Color.TRANSPARENT)
@@ -150,6 +150,7 @@ func setup_overview() -> void:
 	var spheres := MultiMesh.new()
 	spheres.transform_format = MultiMesh.TRANSFORM_3D
 	spheres.use_colors = true
+	spheres.use_custom_data = true
 	spheres.mesh = sphere
 	spheres.instance_count = 17
 	sphere_instances = MultiMeshInstance3D.new()
@@ -365,7 +366,7 @@ static func portal_images(maze: FoldMaze, actors: Array) -> Array:
 			var moved := maze.transport(actor.room, face, actor.p, [actor.up])
 			var zoomed := maze.zoom_transport(actor.room, face, actor.p, actor.up, actor.get("zoomScale", 1.0))
 			moved.p = zoomed.p
-			records.append({"room": moved.room, "p": moved.p, "up": moved.vectors[0], "radius": actor.radius * zoomed.ratio, "spin": (link.q * actor.spin).normalized()})
+			records.append({"finish": actor.get("finish", 0.0), "room": moved.room, "p": moved.p, "up": moved.vectors[0], "radius": actor.radius * zoomed.ratio, "spin": (link.q * actor.spin).normalized()})
 	assert(records.size() <= MAX_RENDER_BALLS, "Render buffer must hold all 17 actors and six portal images each")
 	return records
 
@@ -400,6 +401,7 @@ func sync(maze: FoldMaze, player: Dictionary, balls: Array) -> void:
 		ball_image.set_pixel(0, i, Color(ball.p.x, ball.p.y, ball.p.z, ball.radius))
 		ball_image.set_pixel(1, i, Color(ball.up.x, ball.up.y, ball.up.z, ball.room))
 		ball_image.set_pixel(2, i, Color(ball.spin.x, ball.spin.y, ball.spin.z, ball.spin.w))
+		ball_image.set_pixel(3, i, Color(ball.get("finish", 0.0), 0, 0))
 	ball_texture.update(ball_image)
 	material_ray.set_shader_parameter("ballCount", visible_balls.size())
 	if not outside:
@@ -416,6 +418,7 @@ func sync(maze: FoldMaze, player: Dictionary, balls: Array) -> void:
 		var scale_value: float = actor.get("radius", 0.28) / 0.5
 		var spin: Quaternion = actor.get("spin", Quaternion.IDENTITY)
 		sphere_instances.multimesh.set_instance_transform(i, Transform3D(Basis(spin).scaled(Vector3.ONE * scale_value), Vector3(maze.rooms[actor.room].cell) * 6.0 + actor.p))
+		sphere_instances.multimesh.set_instance_custom_data(i, Color(actor.get("finish", 0.0), 0, 0))
 		sphere_instances.multimesh.set_instance_color(i, Color(1, 0.85, 0.4) if i == all_balls.size() - 1 else Color(0.84, 0.89, 0.87))
 
 func zoom(delta: float) -> void:

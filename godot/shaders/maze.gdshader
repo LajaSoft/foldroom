@@ -1,5 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
+#include "res://shaders/finish.gdshaderinc"
 uniform vec2 resolution;
 uniform vec3 eye;
 uniform vec3 forward;
@@ -201,20 +202,7 @@ vec3 zoomNormal(int room,vec3 p,vec3 gravity,float scaleValue){
 }
 #endif
 #endif
-// Smooth aggregate height gradient: bump shading without square color cells.
 #ifndef FOLD_ROOMS
-float aggregateHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-vec3 aggregateGradient(vec3 p){
- vec3 cell=floor(p),t=fract(p);
- vec3 u=t*t*(3.-2.*t),du=6.*t*(1.-t);
- float a=aggregateHash(cell),b=aggregateHash(cell+vec3(1,0,0));
- float c=aggregateHash(cell+vec3(0,1,0)),d=aggregateHash(cell+vec3(1,1,0));
- float e=aggregateHash(cell+vec3(0,0,1)),f=aggregateHash(cell+vec3(1,0,1));
- float g=aggregateHash(cell+vec3(0,1,1)),h=aggregateHash(cell+vec3(1,1,1));
- return du*vec3(mix(mix(b-a,d-c,u.y),mix(f-e,h-g,u.y),u.z),
-                mix(mix(c-a,d-b,u.x),mix(g-e,h-f,u.x),u.z),
-                mix(mix(e-a,f-b,u.x),mix(g-c,h-d,u.x),u.y));
-}
 // Two bilinear reads interpolate a local fitting. Complete straight squares
 // additionally open their shared corners, using the same field as physics.
 float pipeSlice(int mask,int z,vec2 xy){
@@ -595,19 +583,10 @@ void fragment(){
      vec4 sphere=texelFetch(balls,ivec2(0,nearestBall),0);
      vec3 normal=normalize(p+ray*nearestDistance-sphere.xyz);
      vec4 spin=texelFetch(balls,ivec2(2,nearestBall),0);
-     vec3 localNormal=turn(normal,vec4(-spin.xyz,spin.w));
-     vec3 reflected=reflect(ray,normal);
-     int reflectionAxis=abs(reflected.x)>abs(reflected.y)&&abs(reflected.x)>abs(reflected.z)?0:(abs(reflected.y)>abs(reflected.z)?1:2);
-     int reflectedFace=reflectionAxis*2+(reflected[reflectionAxis]<0.?1:0);
-     float diffuse=.32+.48*max(0.,dot(normal,ballLight));
-     float fresnel=pow(1.-max(0.,dot(normal,-ray)),3.);
-     vec3 steel=mix(vec3(.72,.77,.77)*diffuse,colorOf(reflectedFace)*.9,.48+fresnel*.35);
-     float band=1.-smoothstep(.12,.15,abs(localNormal.y));
-     steel=mix(steel,vec3(.19,.23,.22)*(.7+diffuse),band);
-     float seam=1.-smoothstep(.009,.02,abs(abs(localNormal.y)-.135));
-     steel=mix(steel,vec3(.97,.8,.38),seam);
-     float specular=pow(max(0.,dot(reflected,ballLight)),80.);
-     color=steel+vec3(1.,.98,.87)*specular*.9;
+     vec4 inverseSpin=vec4(-spin.xyz,spin.w);
+     vec3 localNormal=turn(normal,inverseSpin);
+     float pattern=texelFetch(balls,ivec2(3,nearestBall),0).x;
+     color=rubber(localNormal,turn(-ray,inverseSpin),turn(ballLight,inverseSpin),pattern,vec3(.87,.86,.8));
      color=mix(color,vec3(.07,.105,.12),1.-exp(-(distance+nearestDistance)*.012));
      break;
    }
@@ -661,9 +640,42 @@ void fragment(){
      vec4 surfaceQuery=tubeDeformation(int(tubeShape.r+.5),hit,localGravity,positiveRatio,negativeRatio);
 #endif
      vec2 ribs=tubeRibs(int(tubeShape.r+.5),surfaceQuery.xyz,n);
+#ifdef FOLD_SUBDIVISION
+     // Blend the six orientation colors continuously over curved junctions.
+     vec3 weight=n*n;
+     vec3 pigment=colorOf(n.x>0.?0:1)*weight.x+colorOf(n.y>0.?2:3)*weight.y+colorOf(n.z>0.?4:5)*weight.z;
+     vec3 inward=dot(n,ray)>0.?-n:n;
+     float footprint=length(fwidth(hit));
+     float visible=1.-smoothstep(.5,1.6,footprint*125.);
+     vec3 pos=hit+vec3(float(room%71),float(room%43),float(room%29));
+     vec4 mottling=finishNoise(pos*2.4);
+     vec4 chips=finishNoise(pos*24.);
+     vec4 grit=finishNoise(pos*125.);
+     float mid=1.-smoothstep(.5,1.6,footprint*24.);
+     float pores=smoothstep(.69,.94,grit.w)*visible;
+     vec4 micro=microFinish(pos*500.);
+     vec3 slope=.13*micro.xyz+.24*grit.xyz*visible+.08*chips.xyz*mid;
+     vec3 bumped=normalize(inward+slope-inward*dot(inward,slope));
+     vec3 concrete=mix(vec3(.33,.36,.38),pigment,.58);
+     concrete*=.83+.16*(mottling.w-.5)+.14*(chips.w-.5)*mid-.26*pores;
+     concrete*=1.+.29*micro.w-.18*smoothstep(.27,.57,micro.w);
+     concrete*=1.-.42*ribs.x+.09*ribs.y;
+     vec3 lamp=normalize(localGravity*.85-ray*.65);
+     float lambert=max(0.,dot(bumped,lamp));
+     // Powder scatters light over a wide lobe tinted by the pigment.
+     float scatter=pow(max(0.,dot(bumped,normalize(lamp-ray))),4.+3.*mottling.w);
+     float grazing=pow(1.-clamp(dot(inward,-ray),0.,1.),2.);
+     color=concrete*(.40+.66*lambert+.13*scatter+.12*grazing);
+     for(int i=0;i<ballCount;i++){
+       if(int(texelFetch(balls,ivec2(1,i),0).w+.5)!=room)continue;
+       vec4 body=texelFetch(balls,ivec2(0,i),0);
+       float gap=max(0.,length(body.xyz-hit)/body.w-1.);
+       color*=1.-.74*exp(-gap*3.5);
+     }
+#else
      // Fade unresolved microrelief to prevent shimmer at grazing angles.
      float detail=1.-smoothstep(.35,1.2,length(fwidth(hit*240.)));
-     vec3 gradient=aggregateGradient(hit*240.);
+     vec3 gradient=finishNoise(hit*240.).xyz;
      vec3 bump=normalize(n-(gradient-n*dot(n,gradient))*.32*detail);
      vec3 lamp=normalize(vec3(.4,.8,.3));
      float light=.78+.22*abs(dot(bump,lamp));
@@ -677,6 +689,7 @@ void fragment(){
      vec3 asphalt=mix(vec3(.23,.25,.26),tint*.48,.82);
      asphalt=mix(asphalt,asphalt*1.3+vec3(.025,.035,.04),ribs.x*.65);
      color=asphalt*light+vec3(sheen+.025*pow(facing,3.));
+#endif
      color=mix(color,vec3(.07,.105,.12),1.-exp(-distance*.012));
      break;
    }
